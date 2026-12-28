@@ -1,0 +1,5 @@
+data/uci350.csv
+data/payments.csv
+data/*.part
+data/*.tmp
+__pycache__/
