@@ -1,36 +1,42 @@
-"""Download UCI 350 and reshape its payment history for PostgreSQL."""
-import csv
-from collections import Counter
+"""Подготовка помесячной истории платежей для PostgreSQL."""
 from pathlib import Path
-from urllib.request import urlretrieve
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
-DATA.mkdir(exist_ok=True)
-source = DATA / "uci350.csv"
-if not source.exists():
-    temporary = source.with_suffix(".part")
-    urlretrieve("https://archive.ics.uci.edu/static/public/350/data.csv", temporary)
-    temporary.replace(source)
+import pandas as pd
 
-ids = set()
-counts = Counter()
-with source.open(newline="") as raw, (DATA / "payments.tmp").open("w", newline="") as out:
-    writer = csv.writer(out)
-    writer.writerow(["client_id", "month", "status_code"])
-    for row in csv.DictReader(raw):
-        client = int(row["ID"])
-        if client in ids:
-            raise ValueError(f"Duplicate ID {client}")
-        ids.add(client)
-        for month in range(4, 10):
-            code = int(row[f"X{15-month}"])
-            if not -2 <= code <= 9:
-                raise ValueError(f"Unexpected code {code}")
-            writer.writerow([client, f"2005-{month:02}-01", code])
-            counts[code] += 1
-if len(ids) != 30000:
-    raise ValueError(f"Unexpected client count {len(ids)}")
-(DATA / "payments.tmp").replace(DATA / "payments.csv")
-print(f"{len(ids)} clients, {sum(counts.values())} observations")
-print("Status counts:", dict(sorted(counts.items())))
+data_dir = Path(__file__).resolve().parents[1] / "data"
+source = data_dir / "uci350.csv"
+url = "https://archive.ics.uci.edu/static/public/350/data.csv"
+
+# В исходной таблице одна строка соответствует одному клиенту.
+clients = pd.read_csv(source if source.exists() else url)
+print("Размер исходной таблицы (строки, столбцы):", clients.shape)
+print(clients.head())
+
+months = {
+    "X11": "2005-04-01",
+    "X10": "2005-05-01",
+    "X9": "2005-06-01",
+    "X8": "2005-07-01",
+    "X7": "2005-08-01",
+    "X6": "2005-09-01",
+}
+if len(clients) != 30_000 or clients["ID"].isna().any() or not clients["ID"].is_unique:
+    raise ValueError("Ожидалось 30 000 клиентов с уникальными ID.")
+
+# Собираем шесть колонок в одну: теперь строка — это клиент за месяц.
+payments = clients.rename(columns={"ID": "client_id", **months}).melt(
+    id_vars="client_id",
+    value_vars=list(months.values()),
+    var_name="month",
+    value_name="status_code",
+)
+if not payments["status_code"].isin(range(-2, 10)).all():
+    raise ValueError("В истории платежей есть пропуски или неизвестные коды.")
+
+payments = payments.sort_values(["client_id", "month"], ignore_index=True)
+print("Размер таблицы платежей:", payments.shape)
+print(payments.head(6))
+print("Частоты кодов статуса:")
+print(payments["status_code"].value_counts().sort_index())
+
+payments.to_csv(data_dir / "payments.csv", index=False, lineterminator="\r\n")
