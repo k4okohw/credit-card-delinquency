@@ -40,3 +40,7 @@ print("Частоты кодов статуса:")
 print(payments["status_code"].value_counts().sort_index())
 
 payments.to_csv(data_dir / "payments.csv", index=False, lineterminator="\r\n")
+
+profiles = clients[["ID", "X5", "X1"]].copy()
+profiles.columns = ["client_id", "age", "credit_limit_ntd"]
+profiles.to_csv(data_dir / "profiles.csv", index=False)
